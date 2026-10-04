@@ -53,7 +53,7 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("## Deutsch: Klick für Klick", readme)
         self.assertIn("## English: click by click", readme)
         self.assertIn("Port forwarding", readme)
-        self.assertIn("Manager password:", readme)
+        self.assertIn("Einmalig erzeugtes Passwort:", readme)
 
 
 if __name__ == "__main__":

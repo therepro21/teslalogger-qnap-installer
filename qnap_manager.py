@@ -21,9 +21,10 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.parse import parse_qs, quote
 
-APP_DIR = Path("/opt/teslalogger-qnap-manager")
+APP_DIR = Path(os.environ.get("MANAGER_APP_DIR", "/opt/teslalogger-qnap-manager"))
 DATA_DIR = Path(os.environ.get("MANAGER_DATA", "/manager-data"))
 BACKUP_DIR = Path(os.environ.get("BACKUP_DIR", "/backups"))
 COMPOSE_FILE = DATA_DIR / "compose.yaml"
@@ -147,13 +148,17 @@ def validate_config(candidate: dict[str, str]) -> dict[str, str]:
     timezone_name = candidate.get("TZ", "").strip()
     if not re.fullmatch(r"[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*", timezone_name):
         raise ValueError("Ungueltige Zeitzone.")
+    try:
+        ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError as exc:
+        raise ValueError("Unbekannte Zeitzone / Unknown time zone.") from exc
     validated["TZ"] = timezone_name
     scheme = candidate.get("PUBLIC_SCHEME", "http").strip().lower()
     if scheme not in {"http", "https"}:
         raise ValueError("URL-Schema muss http oder https sein.")
     validated["PUBLIC_SCHEME"] = scheme
     host = candidate.get("PUBLIC_HOST", "").strip()
-    if host and not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?", host):
+    if host and not re.fullmatch(r"[A-Za-z0-9.-]+", host):
         raise ValueError("Domain/IP enthaelt ungueltige Zeichen.")
     validated["PUBLIC_HOST"] = host
     return validated
@@ -288,8 +293,8 @@ def backup_stack(reason: str = "manual") -> Path:
         for volume in archived_volumes:
             docker(
                 "run", "--rm", "--volume", f"{volume}:/source:ro",
-                "--volume", f"{snapshot}:/backup", ALPINE_IMAGE,
-                "tar", "czf", f"/backup/{volume}.tar.gz", "-C", "/source", ".",
+                "--volume", "teslalogger_qnap_backups:/backup", ALPINE_IMAGE,
+                "tar", "czf", f"/backup/{snapshot.name}/{volume}.tar.gz", "-C", "/source", ".",
                 timeout=1200
             )
     finally:
@@ -327,22 +332,24 @@ def restore_backup(archive: Path) -> str:
                 raise RuntimeError("Unsicherer Pfad im Backup.")
         tar.extractall(work, filter="data")
     snapshot = next(path for path in work.iterdir() if path.is_dir())
+    if not re.fullmatch(r"teslalogger-[A-Za-z0-9_-]+", snapshot.name):
+        raise ValueError("Ungueltiger Backup-Verzeichnisname / Invalid backup directory name.")
     ensure_volumes()
     for volume in ARCHIVE_VOLUMES:
         volume_archive = snapshot / f"{volume}.tar.gz"
         if volume_archive.exists():
             docker(
                 "run", "--rm", "--volume", f"{volume}:/target",
-                "--volume", f"{snapshot}:/backup:ro", ALPINE_IMAGE, "sh", "-c",
-                f"find /target -mindepth 1 -delete && tar xzf /backup/{volume}.tar.gz -C /target",
+                "--volume", "teslalogger_qnap_manager_data:/manager:ro", ALPINE_IMAGE, "sh", "-c",
+                f"find /target -mindepth 1 -delete && tar xzf /manager/restore/{snapshot.name}/{volume}.tar.gz -C /target",
                 timeout=1200
             )
     raw_mysql = snapshot / "teslalogger_qnap_mysql.tar.gz"
     if raw_mysql.exists():
         docker(
             "run", "--rm", "--volume", "teslalogger_qnap_mysql:/target",
-            "--volume", f"{snapshot}:/backup:ro", ALPINE_IMAGE, "sh", "-c",
-            "find /target -mindepth 1 -delete && tar xzf /backup/teslalogger_qnap_mysql.tar.gz -C /target",
+            "--volume", "teslalogger_qnap_manager_data:/manager:ro", ALPINE_IMAGE, "sh", "-c",
+            f"find /target -mindepth 1 -delete && tar xzf /manager/restore/{snapshot.name}/teslalogger_qnap_mysql.tar.gz -C /target",
             timeout=1200
         )
     else:
@@ -683,8 +690,9 @@ class Handler(BaseHTTPRequestHandler):
         print(f"[manager] {self.client_address[0]} {fmt % args}", flush=True)
 
 
-print("TeslaLogger QNAP Manager", flush=True)
-print(f"Architektur: {validate_architecture()}", flush=True)
-print(f"Benutzer: admin\nEinmalig erzeugtes Passwort: {TOKEN}", flush=True)
-print("Der Manager akzeptiert ausschliesslich lokale/private Client-Adressen.", flush=True)
-ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+if __name__ == "__main__":
+    print("TeslaLogger QNAP Manager", flush=True)
+    print(f"Architektur: {validate_architecture()}", flush=True)
+    print(f"Benutzer: admin\nEinmalig erzeugtes Passwort: {TOKEN}", flush=True)
+    print("Der Manager akzeptiert ausschliesslich lokale/private Client-Adressen.", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

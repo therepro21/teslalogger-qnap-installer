@@ -48,7 +48,7 @@ https://raw.githubusercontent.com/therepro21/teslalogger-qnap-installer/main/qna
 9. **Deploy / Bereitstellen**, danach **Weiter** und **Fertigstellen** anklicken. Die vorgeschlagenen beiden Volumes und den Docker-Socket nicht entfernen. **Privileged / Privilegiert** bleibt ausgeschaltet.
 10. Unter **Container** warten, bis `teslalogger-qnap-manager` als **Running / Wird ausgeführt** angezeigt wird.
 11. Den Manager anklicken und **Details > Portweiterleitung / Port forwarding** öffnen. Neben Container-Port `8080/tcp` steht der automatisch gewählte **Host-Port**, beispielsweise `32781`. Diese Zahl notieren. Sie ist nicht der spätere TeslaLogger-Port.
-12. Im selben Container **Protokolle / Logs** öffnen. Nach `Manager password:` suchen und nur das dahinter stehende Passwort kopieren. Es bleibt dauerhaft im geschützten Manager-Volume gespeichert.
+12. Im selben Container **Protokolle / Logs** öffnen. Nach `Einmalig erzeugtes Passwort:` suchen und nur das dahinter stehende Passwort kopieren. Es bleibt dauerhaft im geschützten Manager-Volume gespeichert.
 13. Im Browser `http://QNAP-IP:HOST-PORT` öffnen, beispielsweise `http://192.168.1.50:32781`.
 14. Mit Benutzer `admin` und dem Passwort aus dem Container-Log anmelden.
 15. Bei jedem Feld zuerst auf das kleine **?** klicken. Für eine typische Installation im Heimnetz gelten meistens diese Werte:
@@ -249,7 +249,7 @@ Die Nutzung wird begrenzt:
 7. Select **Deploy**, continue through the review and select **Finish**. Keep both proposed volumes and the Docker socket mapping. Do not enable **Privileged** mode.
 8. Open **Containers** and wait for `teslalogger-qnap-manager` to show **Running**.
 9. Open that container's **Details > Port forwarding**. Note the automatically assigned **host port** next to container port `8080/tcp`, for example `32781`.
-10. Open **Logs**, find `Manager password:` and copy the value after it.
+10. Open **Logs**, find `Einmalig erzeugtes Passwort:` (generated password) and copy the value after it.
 11. Browse to `http://QNAP-IP:HOST-PORT`, for example `http://192.168.1.50:32781`, and sign in as `admin` with the logged password.
 12. Click the small **?** beside every setting. A normal home-network installation usually uses:
     - Internal bind IP: `0.0.0.0`
@@ -294,6 +294,12 @@ The helper inspects published Docker ports and performs a real bind test that al
 This is an unofficial community project and is not affiliated with or endorsed by Tesla, TeslaLogger, QNAP Systems, Docker, MariaDB or Grafana Labs. See [LICENSE](LICENSE), [NOTICE.md](NOTICE.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [SECURITY.md](SECURITY.md).
 
 ## Entwicklung und Qualitätssicherung
+
+Stand der Prüfung: 4. Oktober 2026. Backup- und Restore-Hilfscontainer greifen direkt auf die benannten QNAP-Volumes zu. Interne Containerpfade werden nicht als NAS-Hostpfade verwendet. Zeitzonen werden gegen die installierte Zeitzonendatenbank geprüft.
+
+Review date: 4 October 2026. Backup and restore helper containers access named QNAP volumes directly, rather than treating internal container paths as NAS host paths. Time zones are checked against the installed time zone database.
+
+**Verbleibende Einschränkung / Remaining limitation:** Die vom Upstream verwendete MariaDB-Serie 10.4 ist seit Juni 2024 nicht mehr gewartet. Sie bleibt hier aus Datenkompatibilitätsgründen auf 10.4.7; dies ist kein aktueller, vollständig sicherheitsgewarteter Datenbankstand. Ein Upgrade auf eine unterstützte LTS-Serie erfordert einen separat getesteten Migrationspfad mit SQL-Backup und Restore-Test. / The upstream MariaDB 10.4 series has been unsupported since June 2024. Version 10.4.7 is retained for data compatibility, not as a current security-maintained database. Moving to a supported LTS requires a separately tested migration with SQL backup and restore verification. [MariaDB maintenance policy](https://mariadb.org/about/).
 
 GitHub Actions führen aus:
 
