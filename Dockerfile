@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 therepro21
-FROM docker:29.8.2-cli
+FROM docker:29.10.1-cli
 
 RUN apk add --no-cache python3 curl tzdata && addgroup -S manager && adduser -S -G manager manager
 

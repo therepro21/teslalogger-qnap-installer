@@ -131,6 +131,10 @@ TeslaLogger veröffentlicht seine drei projektspezifischen Images derzeit nur ü
 
 ## Backup und Restore
 
+Seit 28. November 2026 prüft der Manager vor dem Stoppen des Stacks, ob die erwarteten Dateien und eine Datenbanksicherung im Archiv vorhanden sind. SQL-Dumps werden beim Sichern und Einspielen direkt als Datei verarbeitet. Das reduziert den Speicherbedarf auf kleinen NAS-Systemen.
+
+Since 28 November 2026 the manager checks for the expected files and a database backup before stopping the stack. SQL export and import stream through files to reduce memory use on smaller NAS devices.
+
 Ein Backup enthält:
 
 - vollständigen SQL-Dump der MariaDB, wenn die Datenbank läuft

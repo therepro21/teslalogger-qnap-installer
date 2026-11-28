@@ -274,11 +274,11 @@ def backup_stack(reason: str = "manual") -> Path:
 
     database_running = docker("inspect", "teslalogger-db", "--format", "{{.State.Running}}", check=False).strip() == "true"
     if database_running:
-        dump = run([
-            "docker", "exec", "teslalogger-db", "sh", "-c",
-            'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --all-databases --single-transaction --routines --events'
-        ], timeout=1200)
-        atomic_write(snapshot / "database.sql", dump, 0o600)
+        with (snapshot / "database.sql").open("xb") as dump:
+            subprocess.run([
+                "docker", "exec", "teslalogger-db", "sh", "-c",
+                'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --all-databases --single-transaction --routines --events'
+            ], stdout=dump, stderr=subprocess.PIPE, timeout=1200, check=True)
 
     docker("pull", ALPINE_IMAGE, timeout=600)
     archived_volumes = list(ARCHIVE_VOLUMES)
@@ -320,8 +320,8 @@ def restore_backup(archive: Path) -> str:
     global CONFIG, SECRETS
     if archive.parent.resolve() != BACKUP_DIR.resolve() or not archive.name.endswith(".tar.gz"):
         raise ValueError("Ungueltiges Backup.")
-    safety = backup_stack("before-restore")
-    compose("down", "--remove-orphans", timeout=600, check=False)
+    if not archive.is_file():
+        raise ValueError("Backup fehlt / Backup not found.")
     work = DATA_DIR / "restore"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(mode=0o700)
@@ -334,6 +334,21 @@ def restore_backup(archive: Path) -> str:
     snapshot = next(path for path in work.iterdir() if path.is_dir())
     if not re.fullmatch(r"teslalogger-[A-Za-z0-9_-]+", snapshot.name):
         raise ValueError("Ungueltiger Backup-Verzeichnisname / Invalid backup directory name.")
+    raw_mysql = snapshot / "teslalogger_qnap_mysql.tar.gz"
+    sql = snapshot / "database.sql"
+    required = [snapshot / name for name in ("manifest.json", "config.json", "secrets.json", "compose.yaml")]
+    required.extend(snapshot / f"{volume}.tar.gz" for volume in ARCHIVE_VOLUMES)
+    if raw_mysql.exists() == sql.exists():
+        raise ValueError("Backup enthält keine eindeutige Datenbanksicherung.")
+    required.append(raw_mysql if raw_mysql.exists() else sql)
+    if any(not path.is_file() or not path.stat().st_size for path in required):
+        raise ValueError("Unvollständiges Backup / Incomplete backup.")
+    for path in required:
+        if path.name.endswith(".tar.gz"):
+            with tarfile.open(path, "r:gz") as inner:
+                inner.getmembers()
+    safety = backup_stack("before-restore")
+    compose("down", timeout=600)
     ensure_volumes()
     for volume in ARCHIVE_VOLUMES:
         volume_archive = snapshot / f"{volume}.tar.gz"
@@ -344,7 +359,6 @@ def restore_backup(archive: Path) -> str:
                 f"find /target -mindepth 1 -delete && tar xzf /manager/restore/{snapshot.name}/{volume}.tar.gz -C /target",
                 timeout=1200
             )
-    raw_mysql = snapshot / "teslalogger_qnap_mysql.tar.gz"
     if raw_mysql.exists():
         docker(
             "run", "--rm", "--volume", "teslalogger_qnap_mysql:/target",
@@ -377,10 +391,11 @@ def restore_backup(archive: Path) -> str:
         time.sleep(10)
     dump_file = snapshot / "database.sql"
     if dump_file.exists() and not raw_mysql.exists():
-        run([
-            "docker", "exec", "-i", "teslalogger-db", "sh", "-c",
-            'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"'
-        ], stdin=dump_file.read_bytes(), timeout=1200)
+        with dump_file.open("rb") as dump:
+            subprocess.run([
+                "docker", "exec", "-i", "teslalogger-db", "sh", "-c",
+                'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"'
+            ], stdin=dump, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1200, check=True)
     compose("up", "--detach", "--remove-orphans", timeout=1800)
     health = wait_for_stack()
     shutil.rmtree(work, ignore_errors=True)
@@ -425,10 +440,10 @@ def uninstall(remove_data: bool) -> str:
         backup = backup_stack("before-delete-all")
     else:
         backup = None
-    output = compose("down", "--remove-orphans", timeout=600, check=False)
+    output = compose("down", timeout=600)
     if remove_data:
         for volume in PROTECTED_VOLUMES:
-            docker("volume", "rm", volume, check=False)
+            docker("volume", "rm", volume)
         output += f"\nDatenvolumes entfernt. Letztes Backup: {backup.name if backup else '-'}"
     else:
         output += "\nContainer entfernt; alle geschuetzten Datenvolumes bleiben erhalten."
@@ -681,7 +696,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Unbekannte Aktion.")
         except Exception as exc:  # noqa: BLE001
             with job_lock:
-                job_state.update(running=False, title="Fehler", output=str(exc), ok=False)
+                if job_state["running"]:
+                    self.send_error(409, "Operation in progress")
+                    return
+                job_state.update(title="Fehler", output=str(exc), ok=False)
         self.send_response(303)
         self.send_header("Location", "/")
         self.end_headers()
