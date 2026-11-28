@@ -48,6 +48,14 @@ class ManagerTests(unittest.TestCase):
         self.assertNotIn("required", domain_input)
         self.assertIn("English", page)
 
+    def test_fresh_install_and_unmanaged_stopped_container(self):
+        with patch.object(self.manager, "docker", return_value="") as docker:
+            self.manager.existing_container_conflict()
+            docker.assert_called_once_with("ps", "-a", "--format", "{{.Names}}")
+        with patch.object(self.manager, "docker", side_effect=["teslalogger-db", ""]):
+            with self.assertRaisesRegex(RuntimeError, "teslalogger-db"):
+                self.manager.existing_container_conflict()
+
 
 if __name__ == "__main__":
     unittest.main()

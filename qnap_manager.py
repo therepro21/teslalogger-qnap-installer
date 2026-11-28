@@ -182,9 +182,12 @@ def ensure_volumes() -> None:
 
 
 def existing_container_conflict() -> None:
+    existing = set(docker("ps", "-a", "--format", "{{.Names}}").splitlines())
     for name in ("teslalogger", "teslalogger-db", "teslalogger-grafana", "teslalogger-webserver"):
-        inspected = docker("inspect", name, "--format", "{{ index .Config.Labels \"io.teslalogger.qnap.managed\" }}", check=False).strip()
-        if inspected and inspected != "true":
+        if name not in existing:
+            continue
+        inspected = docker("inspect", name, "--format", "{{ index .Config.Labels \"io.teslalogger.qnap.managed\" }}").strip()
+        if inspected != "true":
             raise RuntimeError(f"Container '{name}' existiert bereits und gehoert nicht diesem Manager. Aus Datenschutzgruenden wurde nichts veraendert.")
 
 
